@@ -1,0 +1,84 @@
+<?php
+// Front controller: semua permintaan masuk lewat file ini, lalu diarahkan ke fungsi sesuai rute.
+// Di Apache (XAMPP), .htaccess meneruskan URL seperti /week11/masuk ke index.php.
+// Untuk server bawaan PHP:  php -S localhost:8000 index.php
+
+declare(strict_types=1);
+
+// Server bawaan PHP: biarkan file statis (CSS, gambar) dilayani langsung.
+if (PHP_SAPI === 'cli-server') {
+    $file = __DIR__ . parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+    if (is_file($file) && str_starts_with(realpath($file), __DIR__ . DIRECTORY_SEPARATOR . 'assets')) {
+        return false;
+    }
+}
+
+require __DIR__ . '/app/lib.php';
+require __DIR__ . '/app/auth.php';
+require __DIR__ . '/app/siswa.php';
+require __DIR__ . '/app/admin.php';
+
+date_default_timezone_set('Asia/Jakarta');
+start_session();
+
+$routes = [
+    ['GET',  '/',                                 'halaman_beranda'],
+    ['GET',  '/daftar',                           'form_daftar'],
+    ['POST', '/daftar',                           'proses_daftar'],
+    ['GET',  '/masuk',                            'form_masuk'],
+    ['POST', '/masuk',                            'proses_masuk'],
+    ['POST', '/keluar',                           'proses_keluar'],
+
+    // Calon siswa
+    ['GET',  '/dashboard',                        'siswa_dashboard'],
+    ['GET',  '/pendaftaran',                      'siswa_formulir'],
+    ['POST', '/pendaftaran/simpan',               'siswa_simpan'],
+    ['GET',  '/pendaftaran/tinjau',               'siswa_tinjau'],
+    ['POST', '/pendaftaran/kirim',                'siswa_kirim'],
+    ['GET',  '/pendaftaran/bukti',                'siswa_bukti'],
+
+    // Admin
+    ['GET',  '/admin',                            'admin_dasbor'],
+    ['GET',  '/admin/pendaftar',                  'admin_daftar_pendaftar'],
+    ['GET',  '/admin/pendaftar/{id}',             'admin_detail_pendaftar'],
+    ['GET',  '/admin/pendaftar/{id}/edit',        'admin_form_edit_pendaftar'],
+    ['POST', '/admin/pendaftar/{id}/edit',        'admin_update_pendaftar'],
+    ['POST', '/admin/pendaftar/{id}/hapus',       'admin_hapus_pendaftar'],
+    ['POST', '/admin/pendaftar/{id}/verifikasi',  'admin_verifikasi'],
+    ['GET',  '/admin/jurusan',                    'admin_jurusan'],
+    ['POST', '/admin/jurusan',                    'admin_tambah_jurusan'],
+    ['GET',  '/admin/jurusan/{id}/edit',          'admin_form_edit_jurusan'],
+    ['POST', '/admin/jurusan/{id}/edit',          'admin_update_jurusan'],
+    ['POST', '/admin/jurusan/{id}/hapus',         'admin_hapus_jurusan'],
+];
+
+$method = $_SERVER['REQUEST_METHOD'];
+$path = rawurldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+$base = base_path();
+if ($base !== '' && str_starts_with($path, $base)) {
+    $path = substr($path, strlen($base));
+}
+$path = '/' . trim(preg_replace('#/index\.php#', '', $path, 1), '/');
+
+$methodAllowed = false;
+foreach ($routes as [$routeMethod, $pattern, $handler]) {
+    $regex = '#^' . preg_replace('#\{(\w+)\}#', '(?P<$1>[1-9][0-9]{0,9})', $pattern) . '$#';
+    if (!preg_match($regex, $path, $m)) {
+        continue;
+    }
+    if ($routeMethod !== $method) {
+        $methodAllowed = true;
+        continue;
+    }
+    if ($method === 'POST') {
+        verify_csrf();   // semua operasi tulis wajib membawa token CSRF
+    }
+    $params = array_map('intval', array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY));
+    $handler(...array_values($params));
+    exit;
+}
+
+if ($methodAllowed) {
+    abort(405, 'Metode permintaan tidak didukung untuk alamat ini.');
+}
+abort(404, 'Halaman tidak ditemukan.');
